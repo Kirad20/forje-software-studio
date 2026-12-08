@@ -10,7 +10,8 @@ import { sandboxStats } from "./sandbox.js";
  */
 export async function localMemoryReport(service: string) {
   const sandboxes = sandboxStats();
-  const languages = (await import("./languages.js")).springRuntime.snapshot();
+  const runtimes = await import("./languages.js");
+  const languages = [...runtimes.springRuntime.snapshot(), ...runtimes.stackRuntime.snapshot()];
   const pids = [...sandboxes.items, ...languages].map((p) => p.pid).filter((pid): pid is number => typeof pid === "number");
   const rss = await processTreeRssMb(pids);
   const rssOf = (pid: number | null) => (pid === null ? null : rss.get(pid) ?? null);

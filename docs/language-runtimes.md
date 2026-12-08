@@ -107,6 +107,10 @@ montaje de `/proc` anidado; desactivar solo seccomp/AppArmor no garantiza esto. 
 
 ## Siguientes lenguajes
 
+Ya hecho de forma genérica: un componente de `forja.json` con `runtime` (Next.js, FastAPI, Go, Rust,
+Spring Boot dentro de un componente…) reutiliza este sandbox, el puente de datos y el proxy con los
+comandos de su stack; ver [stacks.md](stacks.md). Lo de abajo aplica a un backend en la raíz del proyecto.
+
 El diseño separa la parte pura (`domain/spring.ts`: detección, comando, parseo de errores) de la
 orquestación (`infrastructure/springRuntime.ts`), el aislamiento (`languageSandbox.ts`) y el
 puente de datos (`runtimeDataBridge.ts`), que ya son genéricos. Para Python (FastAPI + uvicorn) o

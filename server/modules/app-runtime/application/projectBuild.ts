@@ -29,7 +29,8 @@ export function createProjectCheck(compiler: ProjectCompilerPort) {
       if (!known) throw error;
       problems.push(...known);
     }
-    for (const web of layout.components.filter((c) => c.kind === "web")) {
+    // Components with their own stack are built by it (backend check), not by Forja's bundler.
+    for (const web of layout.components.filter((c) => c.kind === "web" && !c.runtime)) {
       try { await compiler.client(files, web.name); } catch (error) {
         const known = compiler.problems(error);
         if (!known) throw error;

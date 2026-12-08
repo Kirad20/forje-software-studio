@@ -20,6 +20,8 @@ services:
         BROWSER: ${FORJA_BROWSER:-1}
         # 0 quita Java/Maven/bubblewrap (backends Spring Boot): imagen ~350 MB menor.
         JAVA: ${FORJA_JAVA:-1}
+        GO: ${FORJA_GO:-0}
+        RUST: ${FORJA_RUST:-0}
     # Heap de V8 acotado por servicio (docs/memory.md). Va en el comando, no en NODE_OPTIONS, para
     # que npm, los sandboxes y demás procesos hijos no lo hereden.
     command: ["node", "--max-old-space-size=${FORJA_HEAP_MB:-1024}", "--import", "tsx", "server/bootstrap/server.ts"]
@@ -113,6 +115,8 @@ services:
         BROWSER: ${FORJA_BROWSER:-1}
         # 0 quita Java/Maven/bubblewrap (backends Spring Boot): imagen ~350 MB menor.
         JAVA: ${FORJA_JAVA:-1}
+        GO: ${FORJA_GO:-0}
+        RUST: ${FORJA_RUST:-0}
     command: ["node", "--max-old-space-size=${FORJA_APP_RUNTIME_HEAP_MB:-1024}", "--import", "tsx", "server/bootstrap/appRuntimeServer.ts"]
     restart: unless-stopped
     # bubblewrap necesita namespaces y un /proc sin las máscaras de Docker para montar
@@ -180,6 +184,8 @@ services:
         BROWSER: ${FORJA_BROWSER:-1}
         # 0 quita Java/Maven/bubblewrap (backends Spring Boot): imagen ~350 MB menor.
         JAVA: ${FORJA_JAVA:-1}
+        GO: ${FORJA_GO:-0}
+        RUST: ${FORJA_RUST:-0}
     command: ["node", "--max-old-space-size=${FORJA_JOB_WORKER_HEAP_MB:-512}", "--import", "tsx", "server/bootstrap/jobWorkerServer.ts"]
     restart: unless-stopped
     expose:
@@ -232,6 +238,8 @@ services:
         BROWSER: ${FORJA_BROWSER:-1}
         # 0 quita Java/Maven/bubblewrap (backends Spring Boot): imagen ~350 MB menor.
         JAVA: ${FORJA_JAVA:-1}
+        GO: ${FORJA_GO:-0}
+        RUST: ${FORJA_RUST:-0}
     command: ["node", "--max-old-space-size=${FORJA_BUILDER_HEAP_MB:-1536}", "--import", "tsx", "server/bootstrap/builderServer.ts"]
     restart: unless-stopped
     # bubblewrap necesita namespaces y un /proc sin las máscaras de Docker para montar

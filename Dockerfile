@@ -38,9 +38,22 @@ ENV GRAPHIFY_BIN=/opt/graphify/bin/graphify
 # Java/Spring Boot backends for generated apps (docs/language-runtimes.md). JAVA=0 leaves them out.
 # bubblewrap isolates each build/JVM; the slim image lacks the man dir the JDK postinst expects.
 ARG JAVA=1
-RUN if [ "$JAVA" = "1" ]; then mkdir -p /usr/share/man/man1 \
- && apt-get update && apt-get install -y --no-install-recommends bubblewrap openjdk-17-jdk-headless maven \
- && rm -rf /var/lib/apt/lists/*; fi
+RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap \
+ && if [ "$JAVA" = "1" ]; then mkdir -p /usr/share/man/man1 && apt-get install -y --no-install-recommends openjdk-17-jdk-headless maven; fi \
+ && rm -rf /var/lib/apt/lists/*
+# Toolchains for forja.json "runtime" components (docs/stacks.md). Node and Python 3 are always
+# there; Go (~250 MB) and Rust (~600 MB) are opt-in. They live under /usr/local, which the sandbox sees.
+ARG GO=0
+ARG GO_VERSION=1.23.4
+ARG RUST=0
+RUN if [ "$GO" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+ && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-$(dpkg --print-architecture).tar.gz" | tar -C /usr/local -xz \
+ && rm -rf /var/lib/apt/lists/*; fi \
+ && if [ "$RUST" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
+ && curl -fsSL https://sh.rustup.rs | RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo sh -s -- -y --profile minimal --no-modify-path \
+ && chmod -R a+rX /usr/local/rustup /usr/local/cargo && rm -rf /var/lib/apt/lists/*; fi
+ENV PATH=/usr/local/go/bin:/usr/local/cargo/bin:$PATH \
+    RUSTUP_HOME=/usr/local/rustup
 USER node
 VOLUME /app/data
 EXPOSE 4100

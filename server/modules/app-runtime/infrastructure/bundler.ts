@@ -10,7 +10,7 @@ export { formatProblem, type BuildProblem } from "../domain/publication.js";
 import { createProjectCheck } from "../application/projectBuild.js";
 import { endpointRoutes, exampleFiles, jobFiles, pageRoutes } from "../domain/routes.js";
 import { detectSpringProject } from "../domain/spring.js";
-import { COMPONENTS_MANIFEST, componentOf, IMPLICIT_COMPONENT, layoutOf } from "../../../../contracts/projectLayout.js";
+import { COMPONENTS_MANIFEST, componentOf, IMPLICIT_COMPONENT, layoutOf, runtimeComponents } from "../../../../contracts/projectLayout.js";
 export { endpointRoutes, exampleFiles, jobFiles, pageRoutes, readJobSettings, type EndpointInfo, type JobInfo, type PageInfo } from "../domain/routes.js";
 import { BUILTIN_PACKAGES, ensureDeps, isNodeBuiltin, MANIFEST, packageName, readDeps, type Deps } from "./deps.js";
 
@@ -231,7 +231,9 @@ function serverHash(files: FileMap, entry: string) {
   const serverSide = (f: string) => {
     if (!layout.manifest) return false;
     if (f === COMPONENTS_MANIFEST) return true;
-    const kind = componentOf(f, layout)?.component.kind;
+    const owner = componentOf(f, layout)?.component;
+    if (owner?.runtime) return false;
+    const kind = owner?.kind;
     return kind === "api" || kind === "worker" || kind === "library";
   };
   const relevant = Object.keys(files)
@@ -296,6 +298,8 @@ export async function compileServerModule(files: FileMap, entry: string): Promis
 export const checkProject = createProjectCheck({
   client: (files, component) => buildClient(files, { component }), server: compileServerModule, examples: buildExamples,
   problems: (error) => error instanceof BuildError ? error.problems : null,
-  backend: async (files, projectId) =>
-    detectSpringProject(files) ? (await import("./languages.js")).springRuntime.problems(files, projectId) : [],
+  backend: async (files, projectId) => [
+    ...(detectSpringProject(files) ? await (await import("./languages.js")).springRuntime.problems(files, projectId) : []),
+    ...(runtimeComponents(layoutOf(files)).length ? await (await import("./languages.js")).stackRuntime.problems(files, projectId) : []),
+  ],
 });

@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { ROOT_DIR } from "../../../shared/config.js";
 import type { FileMap } from "../domain/publication.js";
+import { isRuntimeFile, layoutOf } from "../../../../contracts/projectLayout.js";
 import { checkProject, type BuildProblem } from "./bundler.js";
 import { depsDir, readDeps } from "./deps.js";
 import { createBuildVerification } from "../application/build.js";
@@ -130,7 +131,9 @@ function run(cmd: string, args: string[], cwd: string): Promise<{ code: number |
 }
 
 export async function typecheckProject(files: FileMap): Promise<BuildProblem[]> {
-  const sources = Object.keys(files).filter(isSource);
+  const layout = layoutOf(files);
+  // Code of components with their own stack (Next.js, TanStack…) has its own tsconfig and packages.
+  const sources = Object.keys(files).filter((f) => isSource(f) && !isRuntimeFile(f, layout));
   if (!sources.length) return [];
   const tsc = tscPath();
   if (!tsc) return [];
