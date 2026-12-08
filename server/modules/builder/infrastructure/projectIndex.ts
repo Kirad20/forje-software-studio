@@ -1,3 +1,4 @@
+import { formatCommand } from "../../../../contracts/componentRuntime.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { FileMap } from "../../projects/index.js";
@@ -127,7 +128,8 @@ export function projectMap(files: FileMap, schema: Record<string, { name: string
       const where = c.kind === "app" ? "raíz (pages/, endpoints/, jobs/, helpers/)" : c.root;
       const exposed = c.kind === "web" || c.kind === "app" ? ` · páginas en ${c.mount}` : c.kind === "api" ? ` · /_api/${c.route ? `${c.route}/` : ""}…` : "";
       const pool = c.replicas || c.maxConcurrency ? ` · proceso propio (replicas ${c.replicas ?? 1}, maxConcurrency ${c.maxConcurrency ?? (c.kind === "worker" ? 1 : 8)})` : "";
-      return `${c.name} · ${c.kind} · ${where}${exposed}${pool}`;
+      const stack = c.runtime ? ` · stack ${c.runtime.stack} (dev: ${c.runtime.commands.dev ? formatCommand(c.runtime.commands.dev) : "build + start"}; prod: ${formatCommand(c.runtime.commands.start!)})` : "";
+      return `${c.name} · ${c.kind} · ${where}${exposed}${pool}${stack}`;
     }));
   }
   if (SERVICES_MANIFEST in files) {

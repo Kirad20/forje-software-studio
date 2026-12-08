@@ -1,4 +1,5 @@
 import type { FileMap } from "../../projects/index.js";
+import { formatCommand } from "../../../../contracts/componentRuntime.js";
 import { endpointRoutes, jobFiles, pageRoutes, readProjectServices, SERVICES_MANIFEST } from "../../app-runtime/index.js";
 import {
   COMPONENTS_MANIFEST, componentOf, DEFAULT_CONVENTIONS, DEFAULT_PATHS, isNativeProjectPath, layoutMigrations, layoutProblems, parseLayout,
@@ -35,6 +36,15 @@ export function checkManifests(current: FileMap, proposed: { components?: string
     const own = <T extends { component?: string }>(list: T[]) => list.filter((x) => (x.component ?? "app") === c.name);
     const where = c.kind === "app" ? "raíz" : c.root;
     const head = `\n## ${c.kind === "app" ? "app" : `${c.kind} "${c.name}"`} en ${where}${c.kind === "web" ? ` · mount ${c.mount}` : ""}${c.kind === "api" ? ` · /_api/${c.route ? `${c.route}/` : ""}…` : ""}${c.database ? ` · esquema ${c.database}` : ""}${describe(c)}`;
+    if (c.runtime) {
+      const r = c.runtime;
+      const step = (list: string[][]) => (list.length ? list.map(formatCommand).join(" → ") : "—");
+      lines.push(head + ` · stack ${r.stack}`,
+        `- Lo levanta su propio stack (Forja no lo compila): ${Object.keys(files).filter((f) => f.startsWith(c.root)).length} archivos.`,
+        `- Desarrollo (vista previa): ${step(r.commands.install)} → ${r.commands.dev ? formatCommand(r.commands.dev) : `${step(r.commands.build)} → ${formatCommand(r.commands.start!)}`}`,
+        `- Producción (publicar y exportar): ${step(r.commands.install)} → ${step(r.commands.build)} → ${formatCommand(r.commands.start!)} · puerto ${r.port}${r.healthcheck ? ` · salud ${r.healthcheck}` : ""}`);
+      continue;
+    }
     const p = own(pages), e = own(endpoints), j = own(jobs);
     const m = migrations.filter((x) => (c.database ? x.schema === c.database : c.kind === "app" && !x.schema));
     if (c.kind === "app" && !p.length && !e.length && !j.length && !m.length) continue;

@@ -10,8 +10,13 @@
  * conventions relative to its root (pages/, endpoints/, jobs/, components/, static/,
  * base.css) plus free folders (domain/, application/, infrastructure/, features/...).
  *
- * Pure: no I/O, no imports. Every bounded context's domain layer may depend on it.
+ * A web or api component can instead declare a "runtime" (Next.js, FastAPI, Rust…; see
+ * componentRuntime.ts): Forja then treats its folder as opaque (no pages, endpoints or jobs of
+ * its own) and brings it up with the stack's commands, proxying its mount or /_api/<route>/.
+ *
+ * Pure: no I/O; it only imports the other pure contracts. Every bounded context's domain layer may depend on it.
  */
+import { parseRuntime, RuntimeError, type ComponentRuntime } from "./componentRuntime.js";
 
 export const COMPONENTS_MANIFEST = "forja.json";
 export const IMPLICIT_COMPONENT = "app";
@@ -79,6 +84,8 @@ export interface ProjectComponent {
   paths: ComponentPaths;
   /** File naming of pages and endpoints (Forja's own by default; forja.json "conventions"). */
   conventions: ComponentConventions;
+  /** Web and api: brought up by another stack's commands instead of Forja's bundler (forja.json "runtime"). */
+  runtime?: ComponentRuntime;
 }
 
 export interface ProjectLayout {
@@ -181,10 +188,17 @@ export function parseLayout(source: string | undefined): ProjectLayout {
     const kind = entry.kind;
     if (typeof kind !== "string" || !KINDS.includes(kind as ComponentKind)) fail(`${name}.kind debe ser web, api, worker o library`);
     const allowed = ["kind", "root", "description"];
-    if (kind === "web") allowed.push("mount", "paths", "conventions");
-    if (kind === "api") allowed.push("route", "replicas", "maxConcurrency", "database", "legacyJobNames", "paths", "conventions");
+    if (kind === "web") allowed.push("mount", "paths", "conventions", "runtime");
+    if (kind === "api") allowed.push("route", "replicas", "maxConcurrency", "database", "legacyJobNames", "paths", "conventions", "runtime");
     if (kind === "worker") allowed.push("replicas", "maxConcurrency", "database", "legacyJobNames", "paths");
+    if ((kind === "worker" || kind === "library") && entry.runtime !== undefined) fail(`${name}.runtime: solo los componentes web y api pueden declarar otro stack (Next.js, FastAPI, Rust…)`);
     onlyKeys(entry, allowed, name);
+    if (entry.runtime !== undefined) {
+      // Forja's own conventions mean nothing to another stack's code.
+      for (const key of ["paths", "conventions", "replicas", "maxConcurrency", "database", "legacyJobNames"]) {
+        if (entry[key] !== undefined) fail(`${name}.${key} no aplica con "runtime": ese componente lo levanta su propio stack (quita ${key})`);
+      }
+    }
     if (entry.description !== undefined && (typeof entry.description !== "string" || entry.description.length > 300)) fail(`${name}.description debe ser un texto de hasta 300 caracteres`);
     const root = entry.root;
     if (typeof root !== "string") fail(`${name}.root es obligatorio (carpeta del componente, por ejemplo "apps/${name}")`);
@@ -203,6 +217,12 @@ export function parseLayout(source: string | undefined): ProjectLayout {
       name, kind: kind as ComponentKind, root: normalized, mount: "", route: "",
       paths: parsePaths(name, kind as ComponentKind, entry.paths), conventions: parseConventions(name, kind as ComponentKind, entry.conventions),
     };
+    if (entry.runtime !== undefined) {
+      try { component.runtime = parseRuntime(entry.runtime, `${name}.runtime`); } catch (e) {
+        if (e instanceof RuntimeError) fail(e.message);
+        throw e;
+      }
+    }
     if (kind === "web") {
       const mount = entry.mount === undefined ? `/${name}` : entry.mount;
       if (typeof mount !== "string" || (mount !== "/" && !MOUNT.test(mount))) fail(`${name}.mount no válido: "${String(mount)}" (por ejemplo "/admin" o "/")`);
@@ -337,6 +357,8 @@ export type LocalRole = "page" | "layout" | "notFound" | "example" | "component"
 
 /** What a path (relative to its component's root) is, by the component's paths and conventions. */
 export function roleIn(component: ProjectComponent, local: string): LocalRole {
+  // Another stack's code: Forja serves none of it as pages, endpoints or jobs.
+  if (component.runtime) return "other";
   const p = component.paths;
   if (local === p.styles) return "styles";
   const st = under(local, p.static);
@@ -386,6 +408,7 @@ export function fileKind(path: string, layout: ProjectLayout = NATIVE_LAYOUT): F
   const owner = layout.manifest ? componentOf(path, layout) : null;
   if (!owner || owner.component.kind === "app") return nativeKind(path);
   const { component, local } = owner;
+  if (component.runtime) return "other";
   // Conventions only mean something where the component kind supports them.
   const web = component.kind === "web";
   switch (roleIn(component, local)) {
@@ -417,7 +440,7 @@ export function fileSide(path: string, layout: ProjectLayout = NATIVE_LAYOUT): F
   const owner = layout.manifest ? componentOf(path, layout) : null;
   if (!owner || owner.component.kind === "app") return nativeClient(path) ? "client" : nativeServer(path) ? "server" : "none";
   const { component, local } = owner;
-  if (roleIn(component, local) === "note") return "none";
+  if (component.runtime || roleIn(component, local) === "note") return "none";
   if (component.kind === "web") return local.startsWith("helpers/") ? "server" : "client";
   return "server";
 }
@@ -542,6 +565,50 @@ export function layoutProblems(files: FileMap, layout: ProjectLayout = layoutOf(
     else patterns.set(p.pattern, p.file);
   }
   return problems;
+}
+
+// --- Components brought up by another stack (forja.json "runtime") ---------------------------
+
+/** Components with a "runtime": Forja proxies to them instead of bundling their files. */
+export const runtimeComponents = (layout: ProjectLayout) => layout.components.filter((c) => !!c.runtime);
+
+/** True for a file of a "runtime" component: not type-checked, bundled nor scanned as Forja code. */
+export function isRuntimeFile(path: string, layout: ProjectLayout): boolean {
+  return !!layout.manifest && !!componentOf(path, layout)?.component.runtime;
+}
+
+/** The component's files relative to its root ("package.json", "src/app/page.tsx"…). */
+export function componentFiles(files: FileMap, component: ProjectComponent): FileMap {
+  const out: FileMap = {};
+  for (const [file, content] of Object.entries(files)) if (component.root && file.startsWith(component.root)) out[file.slice(component.root.length)] = content;
+  return out;
+}
+
+/**
+ * The "runtime" component that serves a request, and the path it receives. An api gets the
+ * path after /_api/<route> (like a Spring backend gets it after /_api); a web component gets
+ * the whole path, mount included, so frameworks configured with that basePath route it.
+ * Null when Forja itself serves the path.
+ */
+export function runtimeTarget(urlPath: string, layout: ProjectLayout): { component: ProjectComponent; path: string } | null {
+  if (!layout.manifest) return null;
+  if (urlPath.startsWith("/_api/")) {
+    const rest = urlPath.slice("/_api/".length);
+    let best: ProjectComponent | null = null;
+    for (const c of layout.components) {
+      if (c.kind !== "api" || !c.runtime) continue;
+      const match = c.route === "" || rest === c.route || rest.startsWith(c.route + "/");
+      if (match && (!best || c.route.length > best.route.length)) best = c;
+    }
+    if (!best) return null;
+    // A Forja api with a longer route keeps its own endpoints (e.g. runtime at "" and a TS api at "orders").
+    const forja = layout.components.find((c) => c.kind === "api" && !c.runtime && c.route.length > best!.route.length && (rest === c.route || rest.startsWith(c.route + "/")));
+    if (forja) return null;
+    return { component: best, path: "/" + (best.route ? rest.slice(best.route.length).replace(/^\//, "") : rest) };
+  }
+  if (urlPath.startsWith("/_baas/") || urlPath.startsWith("/_forja/")) return null;
+  const web = componentForUrl(urlPath, layout);
+  return web.runtime ? { component: web, path: urlPath } : null;
 }
 
 // --- Data owned by components (database per service) ---------------------------------------

@@ -229,7 +229,7 @@ la línea base.
 | 2 — Ejecución de componentes | Implementada (preview y publicación usan el mismo servidor de apps) |
 | 3 — Constructor y estándares | Implementada: guía, propiedad por rol, mapa, estándares por componente y plantilla `components` |
 | 4 — Datos por servicio | Implementada: esquema y rol de Postgres por componente, migraciones propias, eventos por la cola durable |
-| 5 — Otros stacks por componente | Pendiente (no hay proyectos Spring que lo necesiten) |
+| 5 — Otros stacks por componente | Implementada: `runtime` en componentes web/api (Next.js, TanStack Start, Vite, Node/Express, FastAPI, Go, Rust, Spring Boot, custom); ver [stacks.md](stacks.md). Pendiente: workers con stack propio |
 | 6 — Salida fuera de Forja | Implementada: «Exportar para producción» (Docker Compose) e importación/sincronización de GitHub con `forja.json` |
 
 ## Registro de implementación

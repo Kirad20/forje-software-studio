@@ -18,7 +18,7 @@ import { appUrl, previewOrigin, shareToken } from "./urls.js";
 import { isOAuthCallback, oauthRoute } from "./appOAuth.js";
 import { resolveServiceExecution } from "../domain/services.js";
 import { detectSpringProject } from "../domain/spring.js";
-import { componentForUrl, dataScopeOf, IMPLICIT_COMPONENT, layoutOf } from "../../../../contracts/projectLayout.js";
+import { componentForUrl, dataScopeOf, IMPLICIT_COMPONENT, layoutOf, runtimeTarget } from "../../../../contracts/projectLayout.js";
 
 export interface AppTarget {
   project: Project;
@@ -144,6 +144,9 @@ async function route(req: Request, t: AppTarget, rest: string): Promise<Response
     });
   }
   const layout = layoutOf(files);
+  // A web component with its own stack (Next.js, TanStack Start…) answers everything under its mount.
+  const stack = runtimeTarget(rest, layout);
+  if (stack && rest !== "/_forja/live") return proxyStack(req, t, files, stack);
   // A web component's static files live under its mount: /admin/static/x → apps/admin/static/x.
   const web = layout.manifest ? componentForUrl(rest, layout) : null;
   if (web && web.kind === "web") {
@@ -374,12 +377,25 @@ function liveReload(projectId: string): Response {
   return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
 }
 
+// --- Components with their own stack (forja.json "runtime") -----------------------------
+
+async function proxyStack(req: Request, t: AppTarget, files: FileMap, target: NonNullable<ReturnType<typeof runtimeTarget>>): Promise<Response> {
+  const user = await auth.userFromSession(t.project.id, parseCookies(req.headers.get("cookie"))[auth.sessionCookie(t.project.id)], t.env);
+  const { stackRuntime } = await import("./languages.js");
+  return stackRuntime.handle(req, { projectId: t.project.id, env: t.env, base: t.base, files, component: target.component, path: target.path, user });
+}
+
 // --- Endpoints --------------------------------------------------------------------
 
 async function callEndpoint(req: Request, t: AppTarget, routePath: string): Promise<Response> {
   const files = await loadFiles(t);
   const method = req.method === "HEAD" ? "GET" : req.method;
   const ep = endpointRoutes(files).find((e) => e.route === routePath.replace(/\/$/, "") && e.method === method);
+  if (!ep) {
+    // An api component with its own stack (FastAPI, Express, Go…) owns its /_api/<route>/.
+    const stack = runtimeTarget(`/_api/${routePath}`, layoutOf(files));
+    if (stack) return proxyStack(req, t, files, stack);
+  }
   if (!ep && detectSpringProject(files)) {
     // A Spring Boot backend owns every /_api/ route the project has no TypeScript endpoint for.
     const user = await auth.userFromSession(t.project.id, parseCookies(req.headers.get("cookie"))[auth.sessionCookie(t.project.id)], t.env);
